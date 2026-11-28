@@ -11,7 +11,7 @@
   <validate-jwt header-name="Authorization" failed-validation-httpcode="401" failed-validation-error-message="Unauthorized">
     <openid-config url="https://dev-6rr0jy104dagpqj1.us.auth0.com/.well-known/openid-configuration" />
     <audiences>
-      <audience><identifier-của-API-trong-Auth0></audience>
+      <audience>https://dev-6rr0jy104dagpqj1.us.auth0.com/api/v2/</audience>
     </audiences>
     <issuers>
       <issuer>https://dev-6rr0jy104dagpqj1.us.auth0.com/</issuer>
