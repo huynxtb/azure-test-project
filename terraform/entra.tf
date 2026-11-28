@@ -9,7 +9,7 @@ resource "azuread_application" "api" {
     requested_access_token_version = 2
 
     oauth2_permission_scope {
-      id                         = uuidv5("url", "${var.prefix}/scope/access_as_user")
+      id                         = local.api_scope_id
       value                      = "access_as_user"
       type                       = "User"
       admin_consent_display_name = "Access ${var.prefix} API"
@@ -37,8 +37,18 @@ resource "azuread_service_principal" "api" {
   client_id = azuread_application.api.client_id
 }
 
+# Cho phép Azure CLI xin token cho API này, để thử API từ máy quản trị
+# bằng 'make api-test'. Chỉ người dùng trong tenant của bạn đăng nhập được.
+resource "azuread_application_pre_authorized" "azure_cli" {
+  count = var.allow_azure_cli_test_tokens ? 1 : 0
+
+  application_id       = azuread_application.api.id
+  authorized_client_id = "04b07795-8ddb-461a-bbee-02f9e1bf7b46" # Azure CLI
+  permission_ids       = [local.api_scope_id]
+}
+
 locals {
+  api_scope_id  = uuidv5("url", "${var.prefix}/scope/access_as_user")
   tenant_id     = data.azurerm_client_config.current.tenant_id
   api_client_id = azuread_application.api.client_id
-  api_audiences = [local.api_client_id, "api://${local.api_client_id}"]
 }

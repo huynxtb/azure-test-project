@@ -4,7 +4,7 @@ SHELL := /bin/bash
 TF   ?= terraform
 PLAN := tfplan
 
-.PHONY: help login sub setup init fmt validate plan apply output destroy clean check-setup runner-register runner-status providers github-vars
+.PHONY: help login sub setup init fmt validate plan apply output destroy clean check-setup runner-register runner-status providers github-vars api-test
 
 help: ## Liệt kê các lệnh
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -83,6 +83,20 @@ github-vars: ## Đặt biến đăng nhập Azure cho repo GitHub (cần gh CLI)
 	gh variable set AZURE_CLIENT_ID --repo "$(REPO)" --body "$$($(TF) output -raw github_client_id)"
 	gh variable set AZURE_TENANT_ID --repo "$(REPO)" --body "$$($(TF) output -raw entra_tenant_id)"
 	gh variable set AZURE_SUBSCRIPTION_ID --repo "$(REPO)" --body "$$($(TF) output -raw subscription_id)"
+	gh variable set ENTRA_API_CLIENT_ID --repo "$(REPO)" --body "$$($(TF) output -raw entra_api_client_id)"
+
+# Tên header chứa subscription key; phải khớp SUBSCRIPTION_HEADER_NAME trong deploy-apim.yml
+API_KEY_HEADER ?= X-Api-Key
+
+api-test: ## Gọi thử /users, /products, /orders qua APIM bằng subscription key có sẵn của APIM
+	@URL="$$($(TF) output -raw apim_gateway_url)"; NAME="$${URL#https://}"; NAME="$${NAME%%.*}"; \
+	ID="/subscriptions/$$($(TF) output -raw subscription_id)/resourceGroups/$$($(TF) output -raw resource_group_name)/providers/Microsoft.ApiManagement/service/$$NAME"; \
+	KEY="$$(az rest --method post --url "https://management.azure.com$$ID/subscriptions/master/listSecrets?api-version=2022-08-01" --query primaryKey -o tsv)" || exit 1; \
+	TOKEN="$$(az account get-access-token --scope "$$($(TF) output -raw entra_api_scope)" --query accessToken -o tsv 2>/dev/null)" || TOKEN=""; \
+	for p in users products orders; do \
+	  echo "== GET $$URL/$$p"; \
+	  curl -sS -m 60 -w '\nHTTP %{http_code}\n\n' -H "$(API_KEY_HEADER): $$KEY" $${TOKEN:+-H "Authorization: Bearer $$TOKEN"} "$$URL/$$p"; \
+	done
 
 destroy: check-setup ## XOÁ toàn bộ hạ tầng do Terraform tạo (có hỏi xác nhận)
 	$(TF) destroy

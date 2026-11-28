@@ -36,36 +36,3 @@ resource "azurerm_api_management" "this" {
     azurerm_private_dns_zone_virtual_network_link.container_apps,
   ]
 }
-
-# Policy mức toàn cục (All APIs): mọi request vào gateway phải có bearer token
-# Entra ID hợp lệ. API do đội dev deploy sẽ tự thừa hưởng qua thẻ <base />.
-# Không tạo API / operation / backend nào ở đây.
-resource "azurerm_api_management_policy" "entra_auth" {
-  api_management_id = azurerm_api_management.this.id
-
-  xml_content = <<-XML
-    <policies>
-      <inbound>
-        <validate-azure-ad-token tenant-id="${local.tenant_id}" header-name="Authorization" failed-validation-httpcode="401" failed-validation-error-message="Unauthorized">
-    %{if length(var.allowed_client_app_ids) > 0~}
-          <client-application-ids>
-    %{for id in var.allowed_client_app_ids~}
-            <application-id>${id}</application-id>
-    %{endfor~}
-          </client-application-ids>
-    %{endif~}
-          <audiences>
-    %{for aud in local.api_audiences~}
-            <audience>${aud}</audience>
-    %{endfor~}
-          </audiences>
-        </validate-azure-ad-token>
-      </inbound>
-      <backend>
-        <forward-request />
-      </backend>
-      <outbound />
-      <on-error />
-    </policies>
-  XML
-}

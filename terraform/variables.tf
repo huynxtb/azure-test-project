@@ -143,8 +143,8 @@ variable "key_vault_purge_protection" {
 }
 
 # ---------- Entra ID ----------
-variable "allowed_client_app_ids" {
-  type        = list(string)
-  default     = []
-  description = "Client ID của các ứng dụng được phép gọi API. Để trống = mọi ứng dụng trong tenant có token hợp lệ cho API này."
+variable "allow_azure_cli_test_tokens" {
+  type        = bool
+  default     = true
+  description = "Cho phép người dùng trong tenant dùng Azure CLI xin token để thử API (make api-test). Đặt false nếu không muốn."
 }
