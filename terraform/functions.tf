@@ -168,7 +168,11 @@ resource "azurerm_function_app_flex_consumption" "this" {
   }
 
   app_settings = {
-    # Storage của Functions host, đăng nhập bằng managed identity (không dùng key)
+    # Storage của Functions host, đăng nhập bằng managed identity (không dùng key).
+    # Provider azurerm tự chèn AzureWebJobsStorage dạng connection string với key rỗng,
+    # khiến host đăng nhập storage bằng key và bị từ chối (403). Ghi đè bằng chuỗi rỗng
+    # để host dùng các setting AzureWebJobsStorage__* bên dưới.
+    AzureWebJobsStorage              = ""
     AzureWebJobsStorage__accountName = azurerm_storage_account.functions.name
     AzureWebJobsStorage__credential  = "managedidentity"
     AzureWebJobsStorage__clientId    = azurerm_user_assigned_identity.functions.client_id
