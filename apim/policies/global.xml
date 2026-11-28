@@ -1,0 +1,26 @@
+<!--
+  Policy toàn cục: áp dụng cho MỌI API trên APIM.
+  Workflow deploy-apim.yml đẩy file này lên APIM mỗi lần chạy (ghi đè policy toàn cục cũ).
+
+  Các chỗ ${TÊN} được workflow thay bằng biến của repo trước khi đẩy:
+    ${TENANT_ID}            <- biến AZURE_TENANT_ID
+    ${ENTRA_API_CLIENT_ID}  <- biến ENTRA_API_CLIENT_ID
+-->
+<policies>
+  <inbound>
+  <validate-jwt header-name="Authorization" failed-validation-httpcode="401" failed-validation-error-message="Unauthorized">
+    <openid-config url="https://dev-6rr0jy104dagpqj1.us.auth0.com/.well-known/openid-configuration" />
+    <audiences>
+      <audience><identifier-của-API-trong-Auth0></audience>
+    </audiences>
+    <issuers>
+      <issuer>https://dev-6rr0jy104dagpqj1.us.auth0.com/</issuer>
+    </issuers>
+  </validate-jwt>
+</inbound>
+  <backend>
+    <forward-request />
+  </backend>
+  <outbound />
+  <on-error />
+</policies>

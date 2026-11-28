@@ -4,6 +4,11 @@
 .github/workflows/
   deploy-functions.yml   Deploy Function App (bước deploy chạy trên runner trong VNet)
   deploy-webapis.yml     Build image + deploy 2 web API (chạy trên máy của GitHub)
+  deploy-apim.yml        Khai API trên APIM trỏ tới 2 web API và Function App
+apim/
+  <api>.openapi.yaml     Các đường dẫn của từng API (users, products, orders)
+  policies/global.xml    Policy cho mọi API (kiểm tra token đặt ở đây)
+  policies/<api>.xml     Policy riêng của từng API
 src/
   functions/             Function App mẫu (.NET 10 isolated): GET /api/orders
   webapis/
@@ -45,11 +50,17 @@ Các lệnh `make` chạy trong thư mục `terraform/`.
    make runner-register REPO=<owner>/<repo> TOKEN=<token>
    ```
 
-5. **Push code lên nhánh `main`**. Hai workflow tự chạy; theo dõi ở tab Actions của repo.
+5. **Push code lên nhánh `main`**. Ba workflow tự chạy; theo dõi ở tab Actions của repo.
+
+6. **Gọi thử qua APIM** từ máy bạn:
+
+   ```bash
+   make api-test
+   ```
 
 ## Tên resource trong workflow
 
-Hai file workflow đang ghi sẵn tên theo prefix `pg-cvquill`. Nếu đổi prefix, sửa phần `env` ở đầu mỗi file.
+Ba file workflow đang ghi sẵn tên theo prefix `pg-cvquill`. Nếu đổi prefix, sửa phần `env` ở đầu mỗi file.
 
 ## Chạy thử ở máy
 
@@ -63,4 +74,23 @@ cd src/functions && func start
 
 ## Gọi API từ bên ngoài
 
-Các app chỉ truy cập được trong VNet. Để gọi từ Internet, khai API trên APIM với backend là URL trong `make output` (mục `container_apps` và `function_app`); mọi request qua APIM phải kèm token Entra ID.
+Các app chỉ truy cập được trong VNet; bên ngoài gọi qua APIM. Toàn bộ cấu hình bên trong APIM nằm ở thư mục `apim/` và được workflow `deploy-apim.yml` đẩy lên. Bật kiểm tra token Entra ID bằng cách bỏ chú thích khối `validate-azure-ad-token` trong `apim/policies/global.xml`.
+
+| Đường dẫn công khai | Đi tới |
+| --- | --- |
+| `https://<apim>/users`, `/users/{id}` | Container app `user` |
+| `https://<apim>/products`, `/products/{id}` | Container app `product` |
+| `https://<apim>/orders`, `/orders/{id}` | Function App |
+
+Thêm hoặc sửa endpoint: sửa file trong `apim/` rồi push; workflow `deploy-apim.yml` sẽ cập nhật APIM. Thêm một API mới: thêm `apim/<tên>.openapi.yaml`, tuỳ chọn `apim/policies/<tên>.xml`, và một dòng `import_api` trong workflow.
+
+Gọi tay:
+
+```bash
+curl -H "X-Api-Key: <subscription-key>" https://<apim>/users
+curl "https://<apim>/users?api-key=<subscription-key>"
+```
+
+Mọi API yêu cầu subscription key của APIM. Tên header và query parameter đặt ở phần `env` của `deploy-apim.yml`. Tạo key cho từng bên gọi tại Portal: APIM > Subscriptions > Add subscription.
+
+Khi đã bật kiểm tra token, thêm header `Authorization: Bearer <token>`; lấy token bằng `az account get-access-token --scope "$(terraform output -raw entra_api_scope)"` trong thư mục `terraform/`.

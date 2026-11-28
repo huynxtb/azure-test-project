@@ -7,7 +7,11 @@
 #   https://<apim>/products  -> container app product  (/products)
 #   https://<apim>/orders    -> Function App           (/api/orders)
 # Mọi request phải kèm subscription key của APIM (tên header / query đặt ở phần env).
-# Bật REQUIRE_ENTRA_TOKEN để yêu cầu thêm bearer token Entra ID cho mọi API.
+#
+# Cấu hình nằm trong thư mục apim/:
+#   apim/<api>.openapi.yaml       các đường dẫn của từng API
+#   apim/policies/global.xml      policy cho mọi API (kiểm tra token đặt ở đây)
+#   apim/policies/<api>.xml       policy riêng của từng API (không có file thì bỏ qua)
 name: Deploy APIM
 
 on:
@@ -30,9 +34,6 @@ env:
   # Mọi API yêu cầu subscription key, gửi bằng header hoặc query parameter có tên dưới đây
   SUBSCRIPTION_HEADER_NAME: X-Api-Key
   SUBSCRIPTION_QUERY_NAME: api-key
-  # "true" = mọi request còn phải có bearer token Entra ID hợp lệ.
-  # Khi bật, cần thêm biến ENTRA_API_CLIENT_ID cho repo (make github-vars đặt sẵn).
-  REQUIRE_ENTRA_TOKEN: "false"
 
 concurrency: deploy-apim
 
@@ -65,13 +66,32 @@ jobs:
             echo "$v=${!v}"
           done
 
-      - name: Import APIs
+      - name: Import APIs and apply policies
+        env:
+          SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          ENTRA_API_CLIENT_ID: ${{ vars.ENTRA_API_CLIENT_ID }}
         run: |
           set -euo pipefail
+          APIM_URL="https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RESOURCE_GROUP/providers/Microsoft.ApiManagement/service/$APIM_NAME"
 
-          # import_api <api-id = đường dẫn công khai> <tên hiển thị> <file spec> <backend URL>
+          # put_policy <đường dẫn con trên APIM> <file xml>
+          # Thay ${TENANT_ID} và ${ENTRA_API_CLIENT_ID} trong file rồi đẩy lên APIM.
+          put_policy () {
+            echo "== policy $2 -> ${1:-(global)}"
+            sed -e "s|\${TENANT_ID}|$TENANT_ID|g" \
+                -e "s|\${ENTRA_API_CLIENT_ID}|$ENTRA_API_CLIENT_ID|g" "$2" > rendered.xml
+            jq -n --rawfile value rendered.xml '{properties: {format: "rawxml", value: $value}}' > policy.json
+            az rest --method put \
+              --url "$APIM_URL$1/policies/policy?api-version=2022-08-01" \
+              --body @policy.json \
+              --output none
+          }
+
+          # import_api <api-id = đường dẫn công khai> <tên hiển thị> <backend URL>
+          # Dùng apim/<api-id>.openapi.yaml và, nếu có, apim/policies/<api-id>.xml
           import_api () {
-            echo "== $1 -> $4"
+            echo "== api $1 -> $3"
             az apim api import \
               --resource-group "$RESOURCE_GROUP" \
               --service-name "$APIM_NAME" \
@@ -79,41 +99,21 @@ jobs:
               --path "$1" \
               --display-name "$2" \
               --specification-format OpenApi \
-              --specification-path "$3" \
-              --service-url "$4" \
+              --specification-path "apim/$1.openapi.yaml" \
+              --service-url "$3" \
               --protocols https \
               --subscription-required true \
               --subscription-key-header-name "$SUBSCRIPTION_HEADER_NAME" \
               --subscription-key-query-param-name "$SUBSCRIPTION_QUERY_NAME" \
               --output none
+
+            if [ -f "apim/policies/$1.xml" ]; then
+              put_policy "/apis/$1" "apim/policies/$1.xml"
+            fi
           }
 
-          import_api users    "User API"    apim/users.openapi.yaml    "https://$USER_HOST/users"
-          import_api products "Product API" apim/products.openapi.yaml "https://$PRODUCT_HOST/products"
-          import_api orders   "Order API"   apim/orders.openapi.yaml   "https://$FUNC_HOST/api/orders"
+          put_policy "" apim/policies/global.xml
 
-      # Policy toàn cục (All APIs). Ghi đè toàn bộ policy toàn cục hiện có trên APIM.
-      - name: Apply global policy
-        env:
-          SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-          API_CLIENT_ID: ${{ vars.ENTRA_API_CLIENT_ID }}
-        run: |
-          set -euo pipefail
-
-          INBOUND=""
-          if [ "$REQUIRE_ENTRA_TOKEN" = "true" ]; then
-            if [ -z "$API_CLIENT_ID" ]; then
-              echo "Thiếu biến ENTRA_API_CLIENT_ID của repo (chạy 'make github-vars' trong thư mục terraform)."
-              exit 1
-            fi
-            INBOUND="<validate-azure-ad-token tenant-id=\"$TENANT_ID\" header-name=\"Authorization\" failed-validation-httpcode=\"401\" failed-validation-error-message=\"Unauthorized\"><audiences><audience>$API_CLIENT_ID</audience><audience>api://$API_CLIENT_ID</audience></audiences></validate-azure-ad-token>"
-          fi
-          POLICY="<policies><inbound>$INBOUND</inbound><backend><forward-request /></backend><outbound /><on-error /></policies>"
-
-          jq -n --arg value "$POLICY" '{properties: {format: "rawxml", value: $value}}' > policy.json
-          az rest --method put \
-            --url "https://management.azure.com/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RESOURCE_GROUP/providers/Microsoft.ApiManagement/service/$APIM_NAME/policies/policy?api-version=2022-08-01" \
-            --body @policy.json \
-            --output none
-          echo "Đã áp dụng policy toàn cục (REQUIRE_ENTRA_TOKEN=$REQUIRE_ENTRA_TOKEN)."
+          import_api users    "User API"    "https://$USER_HOST/users"
+          import_api products "Product API" "https://$PRODUCT_HOST/products"
+          import_api orders   "Order API"   "https://$FUNC_HOST/api/orders"

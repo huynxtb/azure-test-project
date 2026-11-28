@@ -1,0 +1,18 @@
+<!--
+  Policy riêng của API "products". Thẻ <base /> nghĩa là "chạy policy toàn cục (global.xml) tại đây".
+  Thêm policy chỉ áp dụng cho API này vào trước hoặc sau <base />.
+-->
+<policies>
+  <inbound>
+    <base />
+  </inbound>
+  <backend>
+    <base />
+  </backend>
+  <outbound>
+    <base />
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>
