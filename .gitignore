@@ -1,0 +1,15 @@
+# .NET
+bin/
+obj/
+publish/
+*.user
+local.settings.json
+
+# Terraform
+.terraform/
+tfplan
+*.tfstate
+*.tfstate.*
+crash.log
+
+.DS_Store

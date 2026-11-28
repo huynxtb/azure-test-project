@@ -1,0 +1,53 @@
+#cloud-config
+# Cài sẵn công cụ cho GitHub Actions runner. Việc đăng ký với GitHub
+# làm sau bằng 'make runner-register'.
+package_update: true
+packages:
+  - curl
+  - jq
+  - zip
+  - unzip
+  - git
+
+users:
+  - default
+  - name: runner
+    shell: /bin/bash
+    groups: [sudo]
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+
+write_files:
+  - path: /usr/local/bin/register-runner.sh
+    permissions: "0755"
+    content: |
+      #!/usr/bin/env bash
+      # Dùng: register-runner.sh <https://github.com/owner/repo> <registration-token>
+      set -euo pipefail
+      REPO_URL="$1"
+      TOKEN="$2"
+      DIR=/opt/actions-runner
+      cd "$DIR"
+      if [ -f .runner ]; then
+        ./svc.sh stop || true
+        ./svc.sh uninstall || true
+        rm -f .runner .credentials .credentials_rsaparams
+      fi
+      sudo -u runner ./config.sh --unattended --replace \
+        --url "$REPO_URL" --token "$TOKEN" \
+        --name "$(hostname)" --labels azure-vnet
+      ./svc.sh install runner
+      ./svc.sh start
+      echo "Runner da dang ky xong."
+
+runcmd:
+  - curl -sL https://aka.ms/InstallAzureCLIDeb | bash
+  - mkdir -p /opt/actions-runner
+  - |
+    set -e
+    cd /opt/actions-runner
+    VERSION=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name | sed 's/^v//')
+    curl -fsSL -o runner.tar.gz "https://github.com/actions/runner/releases/download/v${VERSION}/actions-runner-linux-x64-${VERSION}.tar.gz"
+    tar xzf runner.tar.gz && rm runner.tar.gz
+    ./bin/installdependencies.sh
+    chown -R runner:runner /opt/actions-runner
+  - touch /var/lib/cloud/runner-ready

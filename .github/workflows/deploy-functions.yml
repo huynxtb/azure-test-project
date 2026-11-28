@@ -1,0 +1,65 @@
+# Deploy Function App.
+# Build chạy trên máy của GitHub; deploy chạy trên runner tự host trong VNet
+# (nhãn "azure-vnet"), vì Function App không mở ra Internet.
+name: Deploy Functions
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/functions/**"
+      - ".github/workflows/deploy-functions.yml"
+  workflow_dispatch:
+
+env:
+  RESOURCE_GROUP: rg-pg-cvquill      # rg-<prefix>
+  FUNCTION_APP: func-pg-cvquill      # func-<prefix>
+  PROJECT_PATH: src/functions
+  DOTNET_VERSION: "10.0.x"           # khớp với TargetFramework của project
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Publish
+        run: dotnet publish "${{ env.PROJECT_PATH }}" --configuration Release --output publish
+
+      # Zip từ bên trong thư mục publish để giữ cả thư mục ẩn .azurefunctions
+      - name: Zip
+        run: cd publish && zip -r ../app.zip .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: function-app
+          path: app.zip
+          retention-days: 7
+
+  deploy:
+    needs: build
+    runs-on: [self-hosted, azure-vnet]
+    concurrency: deploy-function-app
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: function-app
+
+      # Đăng nhập bằng managed identity của VM runner, không cần secret
+      - name: Azure login
+        run: az login --identity --output none
+
+      - name: Deploy
+        run: |
+          az functionapp deployment source config-zip \
+            --resource-group "$RESOURCE_GROUP" \
+            --name "$FUNCTION_APP" \
+            --src app.zip
+
+      - name: Azure logout
+        if: always()
+        run: az logout || true

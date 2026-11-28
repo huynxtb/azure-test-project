@@ -1,0 +1,58 @@
+# Build image và deploy 2 web API (user, product) lên Container Apps.
+# Chạy hoàn toàn trên máy của GitHub; đăng nhập Azure bằng OIDC (không có secret).
+#
+# Cần 3 biến của repo (Settings > Secrets and variables > Actions > Variables),
+# đặt nhanh bằng 'make github-vars REPO=owner/repo' trong thư mục terraform:
+#   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+name: Deploy Web APIs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/webapis/**"
+      - ".github/workflows/deploy-webapis.yml"
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # để đăng nhập Azure bằng OIDC
+  contents: read
+
+env:
+  RESOURCE_GROUP: rg-pg-cvquill      # rg-<prefix>
+  ACR_NAME: acrpgcvquill             # acr<prefix bỏ dấu gạch ngang>
+  APP_PREFIX: ca-pg-cvquill          # ca-<prefix>
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [user, product]
+    concurrency: deploy-webapi-${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build and push image
+        run: |
+          IMAGE="$ACR_NAME.azurecr.io/${{ matrix.service }}:${{ github.sha }}"
+          az acr login --name "$ACR_NAME"
+          docker build -t "$IMAGE" "src/webapis/${{ matrix.service }}"
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Deploy to Container Apps
+        run: |
+          az containerapp update \
+            --resource-group "$RESOURCE_GROUP" \
+            --name "$APP_PREFIX-${{ matrix.service }}" \
+            --image "$IMAGE" \
+            --output none

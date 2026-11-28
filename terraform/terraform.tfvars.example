@@ -1,0 +1,23 @@
+subscription_id      = "00000000-0000-0000-0000-000000000000"
+prefix               = "acme-dev"
+location             = "southeastasia"
+apim_publisher_name  = "Acme"
+apim_publisher_email = "platform@acme.example"
+
+# services = ["user", "product"]
+
+# Image và cổng của từng app (bỏ trống = image mẫu của Microsoft, cổng 80)
+# service_config = {
+#   user    = { image = "myacr.azurecr.io/user:1.0.0", target_port = 8080 }
+#   product = { image = "myacr.azurecr.io/product:1.0.0", target_port = 8080 }
+# }
+
+# Repo GitHub chứa code (bắt buộc để deploy web API bằng GitHub Actions)
+# github_repository = "owner/repo"
+
+# Ngôn ngữ của Function App (mặc định .NET isolated 10.0)
+# function_runtime_name    = "dotnet-isolated"
+# function_runtime_version = "8.0"
+
+# IP được phép truy cập Key Vault từ Internet để nhập secret (để trống = chỉ trong VNet)
+# key_vault_allowed_ips = ["203.0.113.10"]
