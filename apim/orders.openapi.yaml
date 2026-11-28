@@ -1,0 +1,27 @@
+openapi: 3.0.1
+info:
+  title: Order API
+  version: "1.0"
+paths:
+  /:
+    get:
+      operationId: list-orders
+      summary: Danh sách đơn hàng
+      responses:
+        "200":
+          description: OK
+  /{id}:
+    get:
+      operationId: get-orders-by-id
+      summary: Lấy một đơn hàng theo id
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+        "404":
+          description: Không tìm thấy

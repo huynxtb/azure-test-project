@@ -46,3 +46,19 @@ resource "azurerm_role_assignment" "github_app_identity" {
   principal_id         = azurerm_user_assigned_identity.github.principal_id
   principal_type       = "ServicePrincipal"
 }
+
+# Khai báo / cập nhật API trên APIM (workflow deploy-apim.yml)
+resource "azurerm_role_assignment" "github_apim" {
+  scope                = azurerm_api_management.this.id
+  role_definition_name = "API Management Service Contributor"
+  principal_id         = azurerm_user_assigned_identity.github.principal_id
+  principal_type       = "ServicePrincipal"
+}
+
+# Đọc địa chỉ của Function App để đặt làm backend trên APIM
+resource "azurerm_role_assignment" "github_function_reader" {
+  scope                = azurerm_function_app_flex_consumption.this.id
+  role_definition_name = "Reader"
+  principal_id         = azurerm_user_assigned_identity.github.principal_id
+  principal_type       = "ServicePrincipal"
+}

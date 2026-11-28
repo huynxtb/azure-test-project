@@ -1,0 +1,84 @@
+# Khai báo / cập nhật API trên APIM, trỏ tới 2 container app và Function App.
+# Chạy trên máy của GitHub (chỉ ra lệnh cho Azure, không cần vào VNet);
+# đăng nhập bằng OIDC với 3 biến AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID.
+#
+# Đường dẫn công khai sau khi chạy:
+#   https://<apim>/users     -> container app user     (/users)
+#   https://<apim>/products  -> container app product  (/products)
+#   https://<apim>/orders    -> Function App           (/api/orders)
+# Mọi request phải kèm token Entra ID (policy toàn cục của APIM).
+name: Deploy APIM
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apim/**"
+      - ".github/workflows/deploy-apim.yml"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  RESOURCE_GROUP: rg-pg-cvquill      # rg-<prefix>
+  APIM_NAME: apim-pg-cvquill         # apim-<prefix>
+  APP_PREFIX: ca-pg-cvquill          # ca-<prefix>
+  FUNCTION_APP: func-pg-cvquill      # func-<prefix>
+
+concurrency: deploy-apim
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Resolve backend addresses
+        run: |
+          set -euo pipefail
+          USER_HOST=$(az containerapp show -g "$RESOURCE_GROUP" -n "$APP_PREFIX-user" \
+            --query properties.configuration.ingress.fqdn -o tsv)
+          PRODUCT_HOST=$(az containerapp show -g "$RESOURCE_GROUP" -n "$APP_PREFIX-product" \
+            --query properties.configuration.ingress.fqdn -o tsv)
+          FUNC_HOST=$(az functionapp show -g "$RESOURCE_GROUP" -n "$FUNCTION_APP" \
+            --query "properties.defaultHostName || defaultHostName" -o tsv)
+
+          for v in USER_HOST PRODUCT_HOST FUNC_HOST; do
+            if [ -z "${!v}" ]; then echo "Không lấy được $v"; exit 1; fi
+            echo "$v=${!v}" >> "$GITHUB_ENV"
+            echo "$v=${!v}"
+          done
+
+      - name: Import APIs
+        run: |
+          set -euo pipefail
+
+          # import_api <api-id = đường dẫn công khai> <tên hiển thị> <file spec> <backend URL>
+          import_api () {
+            echo "== $1 -> $4"
+            az apim api import \
+              --resource-group "$RESOURCE_GROUP" \
+              --service-name "$APIM_NAME" \
+              --api-id "$1" \
+              --path "$1" \
+              --display-name "$2" \
+              --specification-format OpenApi \
+              --specification-path "$3" \
+              --service-url "$4" \
+              --protocols https \
+              --subscription-required false \
+              --output none
+          }
+
+          import_api users    "User API"    apim/users.openapi.yaml    "https://$USER_HOST/users"
+          import_api products "Product API" apim/products.openapi.yaml "https://$PRODUCT_HOST/products"
+          import_api orders   "Order API"   apim/orders.openapi.yaml   "https://$FUNC_HOST/api/orders"

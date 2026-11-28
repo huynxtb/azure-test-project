@@ -10,4 +10,4 @@ runner_vm_size       = "Standard_FX2mds_v2"
 
 services = ["user", "product"]
 
-github_repository = "huynxtb/azure-test-project"
+github_repository = "huynxtb@70305505/azure-test-project@1475243098"
