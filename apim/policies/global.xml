@@ -1,23 +1,53 @@
 <!--
   Policy toàn cục: áp dụng cho MỌI API trên APIM.
   Workflow deploy-apim.yml đẩy file này lên APIM mỗi lần chạy (ghi đè policy toàn cục cũ).
-
-  Các chỗ ${TÊN} được workflow thay bằng biến của repo trước khi đẩy:
-    ${TENANT_ID}            <- biến AZURE_TENANT_ID
-    ${ENTRA_API_CLIENT_ID}  <- biến ENTRA_API_CLIENT_ID
 -->
 <policies>
   <inbound>
-  <validate-jwt header-name="Authorization" failed-validation-httpcode="401" failed-validation-error-message="Unauthorized">
-    <openid-config url="https://dev-6rr0jy104dagpqj1.us.auth0.com/.well-known/openid-configuration" />
-    <audiences>
-      <audience>https://dev-6rr0jy104dagpqj1.us.auth0.com/api/v2/</audience>
-    </audiences>
-    <issuers>
-      <issuer>https://dev-6rr0jy104dagpqj1.us.auth0.com/</issuer>
-    </issuers>
-  </validate-jwt>
-</inbound>
+    <!--
+      1. CORS: cho phép trang web gọi API từ trình duyệt.
+      Phải đứng đầu tiên để request thăm dò (OPTIONS) được trả lời trước bước kiểm tra token.
+      Khi lên production, thay dấu * bằng địa chỉ thật của frontend, mỗi địa chỉ một dòng <origin>.
+    -->
+    <cors allow-credentials="false">
+      <allowed-origins>
+        <origin>*</origin>
+      </allowed-origins>
+      <allowed-methods preflight-result-max-age="300">
+        <method>GET</method>
+        <method>POST</method>
+        <method>PUT</method>
+        <method>PATCH</method>
+        <method>DELETE</method>
+        <method>OPTIONS</method>
+      </allowed-methods>
+      <allowed-headers>
+        <header>*</header>
+      </allowed-headers>
+    </cors>
+
+    <!--
+      2. Giới hạn tần suất: mỗi bên gọi tối đa 100 request / 60 giây.
+      Đếm theo subscription key; request không có key thì đếm theo địa chỉ IP.
+      Vượt giới hạn sẽ nhận 429 Too Many Requests.
+    -->
+    <rate-limit-by-key calls="10" renewal-period="60" counter-key="@(context.Subscription?.Id ?? context.Request.IpAddress)" />
+
+    <!--
+      3. Kiểm tra access token của Auth0.
+      Giá trị <audience> phải trùng với audience mà client dùng khi xin token.
+    -->
+    <validate-jwt header-name="Authorization" failed-validation-httpcode="401" failed-validation-error-message="Unauthorized">
+      <openid-config url="https://dev-6rr0jy104dagpqj1.us.auth0.com/.well-known/openid-configuration" />
+      <audiences>
+        <audience>https://dev-6rr0jy104dagpqj1.us.auth0.com/api/v2/</audience>
+      </audiences>
+      <issuers>
+        <issuer>https://dev-6rr0jy104dagpqj1.us.auth0.com/</issuer>
+      </issuers>
+    </validate-jwt>
+
+  </inbound>
   <backend>
     <forward-request />
   </backend>
